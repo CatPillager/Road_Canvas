@@ -87,6 +87,10 @@ export default function App() {
     [exportOpen, setExportOpen] = useState(false),
     [includeBackground, setIncludeBackground] = useState(true),
     [layerOpen, setLayerOpen] = useState(true);
+  const [showDistricts, setShowDistricts] = useState(false);
+  const [roadLayer, setRoadLayer] = useState<"all" | "connector" | "local">(
+    "all",
+  );
   const [size, setSize] = useState({ width: 1000, height: 720 }),
     [view, setView] = useState({ x: -100, y: -100, width: 1800, height: 1400 });
   const [dragPreview, setDragPreview] = useState<{
@@ -113,6 +117,9 @@ export default function App() {
     p.regions.find((r) => r.id === regionId) ??
     p.regions.find((r) => r.id === activeRegion) ??
     p.regions[0];
+  useEffect(() => {
+    if (currentRegion) setConfig({ ...defaults, ...currentRegion.config });
+  }, [p.id, currentRegion?.id]);
   const road = p.roads.find((r) => r.id === selected);
   const zoom = size.width / view.width;
   const unit = p.calibration.status === "confirmed" ? "方块" : "项目单位";
@@ -322,10 +329,33 @@ export default function App() {
     setConfig((c) => ({
       ...c,
       ...(name === "organic"
-        ? { regularity: 35, spacing: 80 }
+        ? {
+            style: "organic" as const,
+            regularity: 35,
+            spacing: 80,
+            curvature: 75,
+          }
         : name === "grid"
-          ? { regularity: 98, spacing: 110 }
-          : { regularity: 70, spacing: 96 }),
+          ? {
+              style: "grid" as const,
+              regularity: 98,
+              spacing: 110,
+              curvature: 0,
+            }
+          : name === "french"
+            ? {
+                style: "french" as const,
+                fit: true,
+                regularity: 70,
+                spacing: 96,
+                curvature: 60,
+              }
+            : {
+                style: "mixed" as const,
+                regularity: 70,
+                spacing: 96,
+                curvature: 45,
+              }),
     }));
   return (
     <div className="app">
@@ -346,7 +376,7 @@ export default function App() {
             defaultValue={p.name}
             onBlur={(e) => bus.emit("project.rename", { name: e.target.value })}
           />
-          <span className="badge">DEMO 0.1</span>
+          <span className="badge">DEMO 0.2</span>
         </div>
         <div className="header-actions">
           <button
@@ -537,13 +567,26 @@ export default function App() {
             </label>
             <select
               id="style-select"
-              defaultValue="mixed"
+              value={config.style ?? "french"}
               onChange={(e) => applyPreset(e.target.value)}
             >
+              <option value="french">法式规划 · 多片区分层拟合</option>
               <option value="mixed">混合街区 · 局部有序</option>
               <option value="organic">有机生长 · 方向自由</option>
               <option value="grid">规则网格 · 正交倾向</option>
             </select>
+            {(config.style ?? "french") === "french" && (
+              <label className="check-row fit-check">
+                <input
+                  type="checkbox"
+                  checked={config.fit !== false}
+                  onChange={(e) =>
+                    setConfig((c) => ({ ...c, fit: e.target.checked }))
+                  }
+                />
+                使用六张参考图比较生成候选
+              </label>
+            )}
             <div className="sliders">
               {(
                 [
@@ -571,13 +614,21 @@ export default function App() {
                     step: 5,
                     unit: "%",
                   },
+                  {
+                    key: "curvature",
+                    label: "道路缓弯程度",
+                    min: 0,
+                    max: 100,
+                    step: 5,
+                    unit: "%",
+                  },
                 ] as const
               ).map((s) => (
                 <label className="slider-field" key={s.key}>
                   <span>
                     {s.label}
                     <b>
-                      {config[s.key]}
+                      {config[s.key] ?? 60}
                       <small>{s.unit}</small>
                     </b>
                   </span>
@@ -587,7 +638,7 @@ export default function App() {
                     min={s.min}
                     max={s.max}
                     step={s.step}
-                    value={config[s.key]}
+                    value={config[s.key] ?? 60}
                     onChange={(e) =>
                       setConfig((c) => ({ ...c, [s.key]: +e.target.value }))
                     }
@@ -657,6 +708,55 @@ export default function App() {
               </button>
             )}
             <p className="muted">人工道路始终保留 · 不自动生成桥梁</p>
+            {currentRegion?.analysis && (
+              <details className="generation-report">
+                <summary>上次分层规划报告</summary>
+                <ol>
+                  {currentRegion.analysis.stages.map((s) => (
+                    <li key={s}>{s}</li>
+                  ))}
+                </ol>
+                <div className="report-stats">
+                  <span>
+                    {currentRegion.analysis.districts.length} 个密度片区
+                  </span>
+                  <span>
+                    {currentRegion.analysis.metrics.blocks} 个闭合街区
+                  </span>
+                  <span>
+                    {currentRegion.analysis.metrics.internalDeadEnds} 处内部断头
+                  </span>
+                  <span>
+                    {currentRegion.analysis.metrics.boundaryExits}{" "}
+                    处裁切边界出口
+                  </span>
+                </div>
+                <p className="muted">
+                  已清理 {currentRegion.analysis.metrics.removed}{" "}
+                  段冲突或悬空道路；保留人工道路。
+                </p>
+                {currentRegion.analysis.fit && (
+                  <p className="muted">
+                    {currentRegion.analysis.fit.candidates} 组候选 · 代理代价{" "}
+                    {currentRegion.analysis.fit.baselineLoss.toFixed(2)} →{" "}
+                    {currentRegion.analysis.fit.selectedLoss.toFixed(2)}
+                    。仅比较方向与疏密，不代表城市相似率。
+                  </p>
+                )}
+                {currentRegion.analysis.curves && (
+                  <p className="muted">
+                    {currentRegion.analysis.curves.curvedRoads} 段缓弯中心线 ·
+                    实际幅度 {Math.round(currentRegion.analysis.curves.applied)}{" "}
+                    / 100。道路数据与导出同步弯曲。
+                  </p>
+                )}
+                {currentRegion.analysis.warnings.map((w) => (
+                  <p className="report-warning" key={w}>
+                    {w}
+                  </p>
+                ))}
+              </details>
+            )}
           </section>
           <section className="layers-section">
             <button
@@ -671,6 +771,30 @@ export default function App() {
             </button>
             {layerOpen && (
               <>
+                <label className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={showDistricts}
+                    onChange={(e) => setShowDistricts(e.target.checked)}
+                  />
+                  <span className="layer-dot terrain" />
+                  片区与密度
+                </label>
+                <label className="field-label" htmlFor="road-layer">
+                  道路层级
+                </label>
+                <select
+                  id="road-layer"
+                  value={roadLayer}
+                  onChange={(e) => {
+                    setRoadLayer(e.target.value as typeof roadLayer);
+                    setSelected(null);
+                  }}
+                >
+                  <option value="all">全部道路</option>
+                  <option value="connector">人工主干道 + 跨片区连接</option>
+                  <option value="local">人工主干道 + 内部支路</option>
+                </select>
                 <label className="check-row">
                   <input
                     type="checkbox"
@@ -840,6 +964,30 @@ export default function App() {
                   </text>
                 </g>
               ))}
+              {showDistricts &&
+                currentRegion?.analysis?.districts.map((d, i) => (
+                  <g key={d.id} pointerEvents="none" data-item="district">
+                    <polygon
+                      points={path(d.points)}
+                      fill={`hsl(${105 + (i % 4) * 10} 28% ${84 - d.density * 12}%)`}
+                      fillOpacity=".23"
+                      stroke="#93ab83"
+                      strokeWidth={0.7 / zoom}
+                    />
+                    <text
+                      x={
+                        d.points.reduce((s, q) => s + q.x, 0) / d.points.length
+                      }
+                      y={
+                        d.points.reduce((s, q) => s + q.y, 0) / d.points.length
+                      }
+                      fill="#547744"
+                      fontSize={10 / zoom}
+                    >
+                      {Math.round(d.density * 100)}%
+                    </text>
+                  </g>
+                ))}
               {showConstraints &&
                 p.masks.map((m) => (
                   <polygon
@@ -865,52 +1013,59 @@ export default function App() {
                     onClick={(e) => e.stopPropagation()}
                   />
                 ))}
-              {p.roads.map((r) => {
-                const pts =
-                  dragPreview?.id === r.id
-                    ? r.points.map((q, i) =>
-                        i === dragPreview.index ? dragPreview.p : q,
-                      )
-                    : r.points;
-                return (
-                  <g key={r.id} data-item="road">
-                    <polyline
-                      points={path(pts)}
-                      fill="none"
-                      stroke={
-                        r.id === selected
-                          ? "#da8b43"
-                          : r.source === "manual"
-                            ? "#233f34"
-                            : "#5d7567"
-                      }
-                      strokeWidth={
-                        (r.level === 1 ? 4 : r.level === 2 ? 2.5 : 1.5) / zoom
-                      }
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeDasharray={
-                        r.layer === "elevated"
-                          ? `${8 / zoom} ${5 / zoom}`
-                          : undefined
-                      }
-                    />
-                    <polyline
-                      points={path(pts)}
-                      fill="none"
-                      stroke="transparent"
-                      strokeWidth={14 / zoom}
-                      onPointerUp={(e) => {
-                        if (tool === "select") {
-                          e.stopPropagation();
-                          setSelected(r.id);
+              {p.roads
+                .filter(
+                  (r) =>
+                    roadLayer === "all" ||
+                    r.source === "manual" ||
+                    (roadLayer === "connector" ? r.level === 2 : r.level === 3),
+                )
+                .map((r) => {
+                  const pts =
+                    dragPreview?.id === r.id
+                      ? r.points.map((q, i) =>
+                          i === dragPreview.index ? dragPreview.p : q,
+                        )
+                      : r.points;
+                  return (
+                    <g key={r.id} data-item="road">
+                      <polyline
+                        points={path(pts)}
+                        fill="none"
+                        stroke={
+                          r.id === selected
+                            ? "#da8b43"
+                            : r.source === "manual"
+                              ? "#233f34"
+                              : "#5d7567"
                         }
-                      }}
-                      onClick={(e) => e.stopPropagation()}
-                    />
-                  </g>
-                );
-              })}
+                        strokeWidth={
+                          (r.level === 1 ? 4 : r.level === 2 ? 2.5 : 1.5) / zoom
+                        }
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeDasharray={
+                          r.layer === "elevated"
+                            ? `${8 / zoom} ${5 / zoom}`
+                            : undefined
+                        }
+                      />
+                      <polyline
+                        points={path(pts)}
+                        fill="none"
+                        stroke="transparent"
+                        strokeWidth={14 / zoom}
+                        onPointerUp={(e) => {
+                          if (tool === "select") {
+                            e.stopPropagation();
+                            setSelected(r.id);
+                          }
+                        }}
+                        onClick={(e) => e.stopPropagation()}
+                      />
+                    </g>
+                  );
+                })}
               {road?.points.map((q, i) => {
                 const at =
                   dragPreview?.id === road.id && dragPreview.index === i

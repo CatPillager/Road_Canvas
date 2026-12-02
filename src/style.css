@@ -1018,3 +1018,37 @@ footer .notice {
     display: none;
   }
 }
+.generation-report {
+  margin-top: 13px;
+  padding: 11px 12px;
+  border: 1px solid #d9e2d1;
+  border-radius: 7px;
+  background: #f0f4e9;
+  color: #57704b;
+  font-size: 10px;
+  line-height: 1.8;
+}
+.generation-report summary {
+  cursor: pointer;
+  color: #49673f;
+  font-weight: 600;
+}
+.generation-report ol {
+  padding-left: 17px;
+  margin: 9px 0;
+}
+.report-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px 8px;
+  border-top: 1px solid #dbe3d3;
+  padding-top: 7px;
+}
+.report-warning {
+  color: #9a7950;
+  font-size: 10px;
+}
+.fit-check {
+  font-size: 10px;
+  line-height: 1.8;
+}

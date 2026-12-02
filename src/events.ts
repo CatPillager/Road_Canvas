@@ -5,6 +5,7 @@ import type {
   Project,
   Road,
   ScaleCandidate,
+  GenerationReport,
 } from "./model";
 export type Events = {
   "road.add": { points: Point[]; layer: Road["layer"] };
@@ -37,6 +38,13 @@ export type Events = {
     roads: Road[];
     config: Config;
     message: string;
+    report: GenerationReport;
+  };
+  "generation.progressed": {
+    requestId: string;
+    phase: string;
+    completed: number;
+    total: number;
   };
   "recognition.completed": {
     requestId: string;

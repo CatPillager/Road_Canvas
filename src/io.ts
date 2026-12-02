@@ -148,6 +148,8 @@ export function validateProject(input: unknown): Project {
         ["ground", "elevated"].includes(r.layer) &&
         ["manual", "generated"].includes(r.source) &&
         [1, 2, 3].includes(r.level) &&
+        (r.role === undefined || ["connector", "local"].includes(r.role)) &&
+        (r.districtId === undefined || typeof r.districtId === "string") &&
         typeof r.locked === "boolean",
     )
   )
@@ -169,10 +171,78 @@ export function validateProject(input: unknown): Project {
         number(r.config.regularity) &&
         r.config.regularity >= 0 &&
         r.config.regularity <= 100 &&
-        number(r.config.seed),
+        number(r.config.seed) &&
+        (r.config.style === undefined ||
+          ["french", "mixed", "organic", "grid"].includes(r.config.style)) &&
+        (r.config.fit === undefined || typeof r.config.fit === "boolean") &&
+        (r.config.curvature === undefined ||
+          (number(r.config.curvature) &&
+            r.config.curvature >= 0 &&
+            r.config.curvature <= 100)),
     )
   )
     throw Error("生成区域数据无效");
+  for (const region of p.regions)
+    if (region.analysis) {
+      const a = region.analysis;
+      if (
+        typeof a.version !== "string" ||
+        !Array.isArray(a.districts) ||
+        a.districts.length > 200 ||
+        !a.districts.every(
+          (d) =>
+            typeof d.id === "string" &&
+            poly(d.points, 3) &&
+            number(d.heading) &&
+            number(d.density) &&
+            d.density > 0 &&
+            number(d.spacing) &&
+            d.spacing > 0,
+        ) ||
+        !Array.isArray(a.stages) ||
+        a.stages.length > 20 ||
+        !a.stages.every((s) => typeof s === "string") ||
+        !Array.isArray(a.warnings) ||
+        a.warnings.length > 100 ||
+        !a.warnings.every((s) => typeof s === "string") ||
+        !a.metrics ||
+        ![
+          "connectors",
+          "localRoads",
+          "blocks",
+          "internalDeadEnds",
+          "boundaryExits",
+          "removed",
+          "junctions",
+          "disconnected",
+        ].every((k) =>
+          number((a.metrics as unknown as Record<string, unknown>)[k]),
+        )
+      )
+        throw Error("分层规划报告数据无效");
+      const sig = (s: unknown) =>
+        s &&
+        typeof s === "object" &&
+        ["globalGrid", "localGrid", "axisVariation", "densityVariation"].every(
+          (k) => number((s as Record<string, unknown>)[k]),
+        );
+      if (
+        a.fit &&
+        (!number(a.fit.baselineLoss) ||
+          !number(a.fit.selectedLoss) ||
+          !number(a.fit.candidates) ||
+          !sig(a.fit.signature) ||
+          !sig(a.fit.target))
+      )
+        throw Error("拟合数据无效");
+      if (
+        a.curves &&
+        (!number(a.curves.requested) ||
+          !number(a.curves.applied) ||
+          !number(a.curves.curvedRoads))
+      )
+        throw Error("曲线数据无效");
+    }
   if (
     !Array.isArray(p.masks) ||
     p.masks.length > 10000 ||

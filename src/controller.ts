@@ -87,13 +87,21 @@ function launch(
   task = current;
   publish({
     busy: true,
-    notice: kind === "generate" ? "正在沿主干道生长支路…" : "正在分析原始图像…",
+    notice:
+      kind === "generate" ? "正在划分片区并规划分层道路…" : "正在分析原始图像…",
   });
   worker = new Worker(new URL("./worker.ts", import.meta.url), {
     type: "module",
   });
   worker.onmessage = (e) => {
     if (!task || e.data.id !== task.id) return;
+    if (e.data.progress) {
+      bus.emit("generation.progressed", {
+        requestId: task.id,
+        ...e.data.progress,
+      });
+      return;
+    }
     if (e.data.error) {
       cancel();
       publish({ notice: `操作失败：${e.data.error}` });
@@ -113,6 +121,7 @@ function launch(
         roads: e.data.result.roads,
         config: t.config!,
         message: e.data.result.message,
+        report: e.data.result.report,
       });
     else
       bus.emit("recognition.completed", {
@@ -213,7 +222,7 @@ bus.on("generation.cancel.requested", () => {
 });
 bus.on(
   "generation.completed",
-  ({ inputRevision, regionId, roads, config, message }) => {
+  ({ inputRevision, regionId, roads, config, message, report }) => {
     if (inputRevision !== state.project.revision) return;
     if (!roads.length) {
       publish({ notice: message });
@@ -226,10 +235,18 @@ bus.on(
       const retained = new Set(p.roads.map((r) => r.id));
       p.roads.push(...roads.filter((r) => !retained.has(r.id)));
       const reg = p.regions.find((r) => r.id === regionId);
-      if (reg) reg.config = config;
+      if (reg) {
+        reg.config = config;
+        reg.analysis = report;
+      }
+      p.algorithmVersion = report.version;
     }, message);
   },
 );
+bus.on("generation.progressed", ({ requestId, phase, completed, total }) => {
+  if (task?.id === requestId)
+    publish({ notice: `${phase} · ${completed}/${total}` });
+});
 bus.on("recognition.requested", async ({ kind }) => {
   const revision = state.project.revision;
   try {

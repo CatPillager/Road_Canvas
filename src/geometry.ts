@@ -107,9 +107,24 @@ export function buildGraph(roads: Road[]): Graph {
       { t: 0, p: s.a },
       { t: 1, p: s.b },
     ]);
+  const boxes = ss.map((s) => ({
+    minX: Math.min(s.a.x, s.b.x),
+    maxX: Math.max(s.a.x, s.b.x),
+    minY: Math.min(s.a.y, s.b.y),
+    maxY: Math.max(s.a.y, s.b.y),
+  }));
   for (let i = 0; i < ss.length; i++)
     for (let j = i + 1; j < ss.length; j++) {
       if (ss[i].road.layer !== ss[j].road.layer) continue;
+      const a = boxes[i],
+        b = boxes[j];
+      if (
+        a.maxX + 1e-4 < b.minX ||
+        b.maxX + 1e-4 < a.minX ||
+        a.maxY + 1e-4 < b.minY ||
+        b.maxY + 1e-4 < a.minY
+      )
+        continue;
       // Elevated roads only connect along the same manually drawn polyline.
       if (ss[i].road.layer === "elevated" && ss[i].road.id !== ss[j].road.id)
         continue;
@@ -117,19 +132,36 @@ export function buildGraph(roads: Road[]): Graph {
       if (h) {
         cuts[i].push({ t: h.t, p: h.point });
         cuts[j].push({ t: h.u, p: h.point });
+      } else {
+        for (const [source, target] of [
+          [i, j],
+          [j, i],
+        ])
+          for (const p of [ss[source].a, ss[source].b]) {
+            const l = ss[target],
+              q = nearest(p, l.a, l.b),
+              length = distance(l.a, l.b);
+            if (length > 1e-7 && distance(p, q) < 1e-4)
+              cuts[target].push({ p: q, t: distance(l.a, q) / length });
+          }
       }
     }
   const nodes: Graph["nodes"] = [],
     edges: Graph["edges"] = [],
-    map = new Map<string, string>();
+    map = new Map<string, number[]>();
   const node = (p: Point, r: Road) => {
-    const key = `${r.layer === "elevated" ? r.id : "ground"}:${p.x.toFixed(3)},${p.y.toFixed(3)}`;
-    let id = map.get(key);
-    if (!id) {
-      id = `n${nodes.length}`;
-      map.set(key, id);
-      nodes.push({ ...p, id, layer: r.layer });
-    }
+    const layer = r.layer === "elevated" ? r.id : "ground",
+      x = Math.round(p.x / 1e-4),
+      y = Math.round(p.y / 1e-4);
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dy = -1; dy <= 1; dy++)
+        for (const index of map.get(`${layer}:${x + dx},${y + dy}`) ?? [])
+          if (distance(p, nodes[index]) < 2e-4) return nodes[index].id;
+    const id = `n${nodes.length}`,
+      key = `${layer}:${x},${y}`,
+      index = nodes.length;
+    nodes.push({ ...p, id, layer: r.layer });
+    map.set(key, [...(map.get(key) ?? []), index]);
     return id;
   };
   ss.forEach((s, i) => {
